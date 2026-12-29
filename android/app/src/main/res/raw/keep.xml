@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/tone_ottoman_chime,@raw/tone_crescent_bell,@raw/tone_classic_ping,@raw/tone_warm_oud,@raw/tone_royal_alert,@raw/tone_gentle_drop" />

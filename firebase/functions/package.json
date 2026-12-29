@@ -1,0 +1,12 @@
+{
+  "name": "al-othmaniyoun-functions",
+  "description": "Cloud Functions for Al-Othmaniyoun FCM custom Android Notification Channels",
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  }
+}

@@ -1,0 +1,127 @@
+name: Build & Release Al-Othmaniyoun APK
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Release APK (العثمانيون)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Flutter 3.50.0
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Inject Firebase google-services.json (if secret configured)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "Injected android/app/google-services.json from GitHub Secret."
+          else
+            echo "No GOOGLE_SERVICES_JSON secret set — building with Preview Mode fallback."
+          fi
+
+      - name: Configure release signing keystore (optional)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+            cat <<EOF > android/key.properties
+          storePassword=$ANDROID_STORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+            echo "Configured release signing keystore."
+          else
+            echo "No signing keystore secret set — using debug signing for immediate install."
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run unit tests
+        run: flutter test
+
+      - name: Run static analysis
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build final Release APK
+        run: flutter build apk --release
+
+      - name: Prepare versioned APK & SHA-256
+        id: apk_meta
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/AlOthmaniyoun-release.apk
+          SHA=$(sha256sum dist/AlOthmaniyoun-release.apk | awk '{print $1}')
+          SIZE=$(du -h dist/AlOthmaniyoun-release.apk | awk '{print $1}')
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=latest" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload APK as GitHub Actions Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AlOthmaniyoun-release-apk
+          path: dist/AlOthmaniyoun-release.apk
+          retention-days: 90
+
+      - name: Publish GitHub Release with direct APK download link
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.apk_meta.outputs.tag }}
+          name: "العثمانيون APK (${{ steps.apk_meta.outputs.tag }})"
+          body: |
+            ## تحميل تطبيق العثمانيون مباشرة على أندرويد 📲
+
+            - **رابط التحميل المباشر (يبدأ التثبيت فوراً):**
+              https://github.com/${{ github.repository }}/releases/latest/download/AlOthmaniyoun-release.apk
+            - **الحجم:** `${{ steps.apk_meta.outputs.size }}`
+            - **SHA-256:** `${{ steps.apk_meta.outputs.sha256 }}`
+          files: dist/AlOthmaniyoun-release.apk
+          make_latest: "true"
+
+      - name: Print direct download link in Job Summary
+        run: |
+          {
+            echo "## ✅ تم بناء ملف APK لتطبيق العثمانيون بنجاح"
+            echo ""
+            echo "- **الحجم:** \`${{ steps.apk_meta.outputs.size }}\`"
+            echo "- **SHA-256:** \`${{ steps.apk_meta.outputs.sha256 }}\`"
+            if [ "${{ github.event_name }}" != "pull_request" ]; then
+              echo "- **رابط التحميل المباشر:** https://github.com/${{ github.repository }}/releases/latest/download/AlOthmaniyoun-release.apk"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
