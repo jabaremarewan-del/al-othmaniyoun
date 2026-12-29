@@ -112,7 +112,7 @@ class AppState extends ChangeNotifier {
       _seedDemoData();
       final loggedIn = _prefs?.getBool(_keyDemoLoggedIn) ?? false;
       if (loggedIn) {
-        final phone = _prefs?.getString(_keyDemoPhone) ?? '+249900000000';
+        final phone = _prefs?.getString(_keyDemoPhone) ?? '+249127558891';
         final name = _prefs?.getString(_keyDemoName) ?? 'أبو بكر العثماني';
         _currentUser = AppUser(
           uid: 'demo_owner',
@@ -273,7 +273,7 @@ class AppState extends ChangeNotifier {
       const isOwnerNum = true;
       _currentUser = AppUser(
         uid: 'demo_owner',
-        phone: _pendingPhone.isEmpty ? '+249900000000' : _pendingPhone,
+        phone: _pendingPhone.isEmpty ? '+249127558891' : _pendingPhone,
         name: 'أبو بكر العثماني',
         bio: 'مالك ومؤسس تطبيق العثمانيون',
         role: 'owner',
@@ -947,7 +947,7 @@ class AppState extends ChangeNotifier {
     _users.addAll([
       AppUser(
         uid: 'demo_owner',
-        phone: '+249900000000',
+        phone: '+249127558891',
         name: 'أبو بكر العثماني',
         bio: 'مالك ومؤسس تطبيق العثمانيون',
         avatarColor: 0xFF0B4635,

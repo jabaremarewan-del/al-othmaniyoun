@@ -4,11 +4,9 @@ class AppConfig {
   static const String defaultCountryIso = 'SD';
   static const String defaultDialCode = '+249';
 
-  /// أرقام هواتف مالك التطبيق بصيغة دولية كاملة.
-  /// عدّل هذا الرقم إلى رقمك الحقيقي قبل النشر النهائي.
+  /// رقم هاتف مالك تطبيق العثمانيون الوحيد بصيغة دولية كاملة.
   static const List<String> ownerPhones = [
-    '+249900000000',
-    '+249912345678',
+    '+249127558891',
   ];
 
   /// معرف القناة الافتراضية المطابق لملف AndroidManifest.xml و NotificationChannelHelper.kt
