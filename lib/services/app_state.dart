@@ -159,11 +159,17 @@ class AppState extends ChangeNotifier {
             .get();
 
         if (!doc.exists) {
-          final phone = fbUser.phoneNumber ?? _pendingPhone;
-          final role = AppConfig.isOwnerPhone(phone) ? 'owner' : 'member';
+          final authEmail = fbUser.email ?? '';
+          final derivedPhone = fbUser.phoneNumber ??
+              (_pendingPhone.isNotEmpty
+                  ? _pendingPhone
+                  : (authEmail.endsWith('@phone.alothmaniyoun.app')
+                      ? '+${authEmail.split('@').first}'
+                      : ''));
+          final role = AppConfig.isOwnerPhone(derivedPhone) ? 'owner' : 'member';
           _currentUser = AppUser(
             uid: fbUser.uid,
-            phone: phone,
+            phone: derivedPhone,
             name: role == 'owner' ? 'مالك العثمانيون' : 'مستخدم جديد',
             role: role,
             isVerified: role == 'owner',
@@ -316,6 +322,119 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// تحويل رقم الهاتف إلى بريد داخلي لاستخدام تسجيل Firebase المجاني (Spark Plan)
+  /// بدون الحاجة لبطاقة بنكية أو رسوم رسائل SMS.
+  static String phoneToAuthEmail(String fullPhone) {
+    final digits = fullPhone.replaceAll(RegExp(r'\D'), '');
+    return '$digits@phone.alothmaniyoun.app';
+  }
+
+  Future<bool> signInWithPhoneAndPassword({
+    required String fullPhone,
+    required String password,
+    required bool isRegister,
+  }) async {
+    final normalized = fullPhone.replaceAll(RegExp(r'\s+|-'), '');
+    _pendingPhone = normalized;
+    return signInWithEmailAndPassword(
+      email: phoneToAuthEmail(normalized),
+      password: password,
+      fullPhone: normalized,
+      isRegister: isRegister,
+    );
+  }
+
+  Future<bool> signInWithEmailAndPassword({
+    required String email,
+    required String password,
+    String? fullPhone,
+    required bool isRegister,
+  }) async {
+    _authError = null;
+    if (fullPhone != null && fullPhone.trim().isNotEmpty) {
+      _pendingPhone = fullPhone.replaceAll(RegExp(r'\s+|-'), '');
+    }
+    _isVerifyingOtp = true;
+    notifyListeners();
+
+    final trimmedEmail = email.trim().toLowerCase();
+    if (password.length < 6) {
+      _authError = 'كلمة المرور يجب أن تكون 6 أحرف أو أرقام على الأقل.';
+      _isVerifyingOtp = false;
+      notifyListeners();
+      return false;
+    }
+
+    if (!firebaseReady) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      final resolvedPhone =
+          _pendingPhone.isNotEmpty ? _pendingPhone : '+249127558891';
+      _currentUser = AppUser(
+        uid: 'demo_owner',
+        phone: resolvedPhone,
+        name: 'أبو بكر العثماني',
+        bio: 'مالك ومؤسس تطبيق العثمانيون',
+        role: 'owner',
+        isVerified: true,
+        isOnline: true,
+        globalToneId: notifications.globalToneId,
+        lastSeen: DateTime.now(),
+      );
+      _needsProfileSetup = isRegister;
+      if (!isRegister) {
+        await _prefs?.setBool(_keyDemoLoggedIn, true);
+        await _prefs?.setString(_keyDemoPhone, resolvedPhone);
+      }
+      _isVerifyingOtp = false;
+      notifyListeners();
+      return true;
+    }
+
+    try {
+      if (isRegister) {
+        await FirebaseAuth.instance.createUserWithEmailAndPassword(
+          email: trimmedEmail,
+          password: password,
+        );
+      } else {
+        await FirebaseAuth.instance.signInWithEmailAndPassword(
+          email: trimmedEmail,
+          password: password,
+        );
+      }
+      _isVerifyingOtp = false;
+      notifyListeners();
+      return true;
+    } on FirebaseAuthException catch (e) {
+      _authError = _mapFirebaseAuthError(e);
+      _isVerifyingOtp = false;
+      notifyListeners();
+      return false;
+    } catch (_) {
+      _authError = 'حدث خطأ أثناء تسجيل الدخول، حاول مرة أخرى.';
+      _isVerifyingOtp = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> sendPasswordResetEmail(String email) async {
+    _authError = null;
+    if (!firebaseReady) {
+      await Future.delayed(const Duration(milliseconds: 350));
+      return true;
+    }
+    try {
+      await FirebaseAuth.instance
+          .sendPasswordResetEmail(email: email.trim().toLowerCase());
+      return true;
+    } on FirebaseAuthException catch (e) {
+      _authError = _mapFirebaseAuthError(e);
+      notifyListeners();
+      return false;
+    }
+  }
+
   Future<void> completeProfile({
     required String name,
     required String bio,
@@ -336,10 +455,20 @@ class AppState extends ChangeNotifier {
     _needsProfileSetup = false;
 
     if (firebaseReady) {
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(updated.uid)
-          .set(updated.toMap(), SetOptions(merge: true));
+      final ref = FirebaseFirestore.instance.collection('users').doc(updated.uid);
+      try {
+        await ref.set(updated.toMap(), SetOptions(merge: true));
+      } on FirebaseException catch (e) {
+        if (e.code == 'permission-denied') {
+          // If Firestore rules lock client creation to role: 'member', create cleanly as member
+          // and the owner can flip role -> 'owner' once in Firebase Console.
+          final safeUser = updated.copyWith(role: 'member', isVerified: false);
+          _currentUser = safeUser;
+          await ref.set(safeUser.toMap(), SetOptions(merge: true));
+        } else {
+          rethrow;
+        }
+      }
       await _syncFcmAndPresence();
       _startFirestoreListeners();
     } else {
@@ -386,6 +515,18 @@ class AppState extends ChangeNotifier {
 
   String _mapFirebaseAuthError(FirebaseAuthException e) {
     switch (e.code) {
+      case 'email-already-in-use':
+        return 'هذا الرقم أو البريد مسجّل مسبقاً، اختر تسجيل الدخول.';
+      case 'user-not-found':
+      case 'wrong-password':
+      case 'invalid-credential':
+        return 'رقم الهاتف/البريد أو كلمة المرور غير صحيحة.';
+      case 'weak-password':
+        return 'كلمة المرور ضعيفة، استخدم 6 أحرف أو أرقام على الأقل.';
+      case 'invalid-email':
+        return 'صيغة البريد الإلكتروني غير صحيحة.';
+      case 'operation-not-allowed':
+        return 'فعّل خيار Email/Password من إعدادات Authentication في Firebase.';
       case 'invalid-phone-number':
         return 'رقم الهاتف غير صحيح، تأكد من رمز الدولة والرقم.';
       case 'invalid-verification-code':
@@ -399,7 +540,7 @@ class AppState extends ChangeNotifier {
       case 'network-request-failed':
         return 'تحقق من اتصالك بالإنترنت وحاول مجدداً.';
       default:
-        return e.message ?? 'حدث خطأ في التحقق من الهاتف.';
+        return e.message ?? 'حدث خطأ في تسجيل الدخول.';
     }
   }
 

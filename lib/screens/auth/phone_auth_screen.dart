@@ -7,6 +7,8 @@ import '../../services/app_state.dart';
 import '../../theme/ottoman_theme.dart';
 import 'otp_verify_screen.dart';
 
+enum _AuthMethod { phonePassword, emailPassword }
+
 class PhoneAuthScreen extends StatefulWidget {
   final AppState appState;
 
@@ -18,13 +20,28 @@ class PhoneAuthScreen extends StatefulWidget {
 
 class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
   CountryCode _selectedCountry = CountryCode.sudan; // الافتراضي: السودان +249
+  _AuthMethod _method = _AuthMethod.phonePassword;
+  bool _isRegister = true;
+  bool _obscurePassword = true;
+
   final TextEditingController _phoneCtrl = TextEditingController();
+  final TextEditingController _emailCtrl = TextEditingController();
+  final TextEditingController _passwordCtrl = TextEditingController();
+  final TextEditingController _confirmCtrl = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
   @override
   void dispose() {
     _phoneCtrl.dispose();
+    _emailCtrl.dispose();
+    _passwordCtrl.dispose();
+    _confirmCtrl.dispose();
     super.dispose();
+  }
+
+  String get _fullPhone {
+    final raw = _phoneCtrl.text.trim().replaceFirst(RegExp(r'^0+'), '');
+    return '${_selectedCountry.dialCode}$raw';
   }
 
   void _openCountryPicker() {
@@ -111,19 +128,51 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
     );
   }
 
-  Future<void> _sendCode() async {
+  Future<void> _submitFreeAuth() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final raw = _phoneCtrl.text.trim().replaceFirst(RegExp(r'^0+'), '');
-    final fullPhone = '${_selectedCountry.dialCode}$raw';
 
-    final ok = await widget.appState.sendOtpCode(fullPhone);
+    bool ok;
+    if (_method == _AuthMethod.phonePassword) {
+      ok = await widget.appState.signInWithPhoneAndPassword(
+        fullPhone: _fullPhone,
+        password: _passwordCtrl.text,
+        isRegister: _isRegister,
+      );
+    } else {
+      final optionalPhone = _phoneCtrl.text.trim().isNotEmpty ? _fullPhone : null;
+      ok = await widget.appState.signInWithEmailAndPassword(
+        email: _emailCtrl.text,
+        password: _passwordCtrl.text,
+        fullPhone: optionalPhone,
+        isRegister: _isRegister,
+      );
+    }
+
+    if (!mounted) return;
+    if (!ok && widget.appState.authError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.appState.authError!)),
+      );
+    }
+  }
+
+  Future<void> _sendSmsOtp() async {
+    final digits = _phoneCtrl.text.trim().replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 7) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('أدخل رقم هاتف صحيح أولاً لإرسال كود SMS')),
+      );
+      return;
+    }
+    final phone = _fullPhone;
+    final ok = await widget.appState.sendOtpCode(phone);
     if (!mounted) return;
     if (ok) {
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => OtpVerifyScreen(
             appState: widget.appState,
-            fullPhone: fullPhone,
+            fullPhone: phone,
           ),
         ),
       );
@@ -132,6 +181,27 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
         SnackBar(content: Text(widget.appState.authError!)),
       );
     }
+  }
+
+  Future<void> _resetPassword() async {
+    final email = _emailCtrl.text.trim();
+    if (!email.contains('@')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('أدخل بريدك الإلكتروني أولاً لاستعادة كلمة المرور')),
+      );
+      return;
+    }
+    final ok = await widget.appState.sendPasswordResetEmail(email);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني'
+              : (widget.appState.authError ?? 'تعذر إرسال رابط الاستعادة'),
+        ),
+      ),
+    );
   }
 
   @override
@@ -143,7 +213,7 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
           // Header with Ottoman emerald gradient & crescent emblem
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(24, 58, 24, 34),
+            padding: const EdgeInsets.fromLTRB(24, 54, 24, 26),
             decoration: const BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topRight,
@@ -154,16 +224,16 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
                   OttomanColors.emeraldDark,
                 ],
               ),
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(30)),
             ),
             child: Column(
               children: [
                 Container(
-                  width: 78,
-                  height: 78,
+                  width: 70,
+                  height: 70,
                   decoration: BoxDecoration(
                     color: OttomanColors.cream,
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: BorderRadius.circular(22),
                     border: Border.all(color: OttomanColors.gold, width: 2.5),
                     boxShadow: [
                       BoxShadow(
@@ -176,27 +246,36 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
                   child: const Center(
                     child: Icon(
                       Icons.nights_stay_rounded,
-                      size: 42,
+                      size: 38,
                       color: OttomanColors.emerald,
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 const Text(
                   AppConfig.appName,
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 30,
+                    fontSize: 28,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  AppConfig.appTagline,
-                  style: TextStyle(
-                    color: OttomanColors.goldSoft.withValues(alpha: 0.95),
-                    fontSize: 14,
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: OttomanColors.gold.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: OttomanColors.gold.withValues(alpha: 0.65)),
+                  ),
+                  child: const Text(
+                    'مجاني 100% • بدون بطاقة بنكية أو رسوم SMS',
+                    style: TextStyle(
+                      color: OttomanColors.goldSoft,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
@@ -205,7 +284,7 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
 
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(22),
+              padding: const EdgeInsets.all(20),
               child: Form(
                 key: _formKey,
                 child: Column(
@@ -213,9 +292,9 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
                   children: [
                     if (!widget.appState.firebaseReady) ...[
                       Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(11),
                         decoration: BoxDecoration(
-                          color: OttomanColors.gold.withValues(alpha: 0.16),
+                          color: OttomanColors.gold.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(color: OttomanColors.gold),
                         ),
@@ -223,14 +302,14 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Icon(Icons.info_outline_rounded,
-                                color: OttomanColors.emeraldDark),
-                            const SizedBox(width: 10),
+                                color: OttomanColors.emeraldDark, size: 20),
+                            const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'وضع المعاينة المحلي: ملف google-services.json غير مضاف بعد، يمكنك إدخال أي رقم وأي كود من 6 أرقام لتجربة التطبيق والنغمات ولوحة المالك فوراً. بمجرد ربط Firebase يعمل SMS OTP الحقيقي تلقائياً.',
+                                'وضع المعاينة المحلي: أدخل أي رقم/بريد وكلمة مرور (6 أحرف على الأقل) للدخول وتجربة التطبيق والنغمات ولوحة المالك فوراً.',
                                 style: TextStyle(
-                                  fontSize: 12.5,
-                                  height: 1.45,
+                                  fontSize: 12,
+                                  height: 1.4,
                                   color: isDark ? Colors.white : OttomanColors.emeraldDark,
                                 ),
                               ),
@@ -238,114 +317,214 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 14),
                     ],
-                    const Text(
-                      'التسجيل برقم الهاتف',
-                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'سنرسل لك رمز تحقق مكوناً من 6 أرقام عبر رسالة نصية (SMS) باستخدام Firebase Phone Authentication.',
-                      style: TextStyle(color: OttomanColors.mutedText, height: 1.45),
-                    ),
-                    const SizedBox(height: 22),
 
-                    // Country picker card (Sudan +249 default)
-                    InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: _openCountryPicker,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).cardTheme.color,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: Colors.grey.withValues(alpha: 0.25)),
+                    // Auth method selector (Phone+Password FREE vs Email+Password FREE)
+                    SegmentedButton<_AuthMethod>(
+                      segments: const [
+                        ButtonSegment(
+                          value: _AuthMethod.phonePassword,
+                          icon: Icon(Icons.phone_android_rounded, size: 18),
+                          label: Text('رقم الهاتف'),
                         ),
-                        child: Row(
-                          children: [
-                            Text(_selectedCountry.flag,
-                                style: const TextStyle(fontSize: 26)),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'الدولة',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: OttomanColors.mutedText,
-                                    ),
-                                  ),
-                                  Text(
-                                    _selectedCountry.nameAr,
-                                    style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Text(
-                              _selectedCountry.dialCode,
-                              textDirection: TextDirection.ltr,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: OttomanColors.emerald,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(Icons.keyboard_arrow_down_rounded),
-                          ],
+                        ButtonSegment(
+                          value: _AuthMethod.emailPassword,
+                          icon: Icon(Icons.email_rounded, size: 18),
+                          label: Text('البريد الإلكتروني'),
                         ),
-                      ),
+                      ],
+                      selected: {_method},
+                      onSelectionChanged: (set) {
+                        setState(() => _method = set.first);
+                      },
                     ),
                     const SizedBox(height: 14),
 
-                    // Phone number input
-                    Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: TextFormField(
-                        controller: _phoneCtrl,
-                        keyboardType: TextInputType.phone,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        decoration: InputDecoration(
-                          labelText: 'رقم الهاتف',
-                          hintText: _selectedCountry.example,
-                          prefixIcon: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            alignment: Alignment.center,
-                            width: 78,
-                            child: Text(
-                              _selectedCountry.dialCode,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: OttomanColors.emerald,
-                                fontSize: 16,
+                    // Register / Login toggle
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('إنشاء حساب جديد'),
+                          selected: _isRegister,
+                          onSelected: (_) => setState(() => _isRegister = true),
+                        ),
+                        const SizedBox(width: 10),
+                        ChoiceChip(
+                          label: const Text('تسجيل الدخول'),
+                          selected: !_isRegister,
+                          onSelected: (_) => setState(() => _isRegister = false),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Country & Phone fields (required in Phone mode, optional on Email sign-up)
+                    if (_method == _AuthMethod.phonePassword || _isRegister) ...[
+                      InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: _openCountryPicker,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).cardTheme.color,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.grey.withValues(alpha: 0.25)),
+                          ),
+                          child: Row(
+                            children: [
+                              Text(_selectedCountry.flag,
+                                  style: const TextStyle(fontSize: 24)),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _selectedCountry.nameAr,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                _selectedCountry.dialCode,
+                                textDirection: TextDirection.ltr,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: OttomanColors.emerald,
+                                ),
+                              ),
+                              const Icon(Icons.keyboard_arrow_down_rounded),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: TextFormField(
+                          controller: _phoneCtrl,
+                          keyboardType: TextInputType.phone,
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          decoration: InputDecoration(
+                            labelText: _method == _AuthMethod.phonePassword
+                                ? 'رقم الهاتف'
+                                : 'رقم الهاتف (اختياري للظهور)',
+                            hintText: _selectedCountry.example,
+                            prefixIcon: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              alignment: Alignment.center,
+                              width: 72,
+                              child: Text(
+                                _selectedCountry.dialCode,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: OttomanColors.emerald,
+                                  fontSize: 15,
+                                ),
                               ),
                             ),
                           ),
+                          validator: (val) {
+                            if (_method == _AuthMethod.emailPassword) return null;
+                            final digits = (val ?? '').replaceAll(RegExp(r'\D'), '');
+                            if (digits.length < 7) {
+                              return 'أدخل رقم هاتف صحيح';
+                            }
+                            return null;
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+
+                    if (_method == _AuthMethod.emailPassword) ...[
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: TextFormField(
+                          controller: _emailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(
+                            labelText: 'البريد الإلكتروني',
+                            hintText: 'example@gmail.com',
+                            prefixIcon: Icon(Icons.alternate_email_rounded),
+                          ),
+                          validator: (val) {
+                            if (_method != _AuthMethod.emailPassword) return null;
+                            final t = (val ?? '').trim();
+                            if (!t.contains('@') || !t.contains('.')) {
+                              return 'أدخل بريداً إلكترونياً صحيحاً';
+                            }
+                            return null;
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+
+                    TextFormField(
+                      controller: _passwordCtrl,
+                      obscureText: _obscurePassword,
+                      decoration: InputDecoration(
+                        labelText: 'كلمة المرور',
+                        hintText: '6 أحرف أو أرقام على الأقل',
+                        prefixIcon: const Icon(Icons.lock_rounded),
+                        suffixIcon: IconButton(
+                          onPressed: () =>
+                              setState(() => _obscurePassword = !_obscurePassword),
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_rounded
+                                : Icons.visibility_off_rounded,
+                          ),
+                        ),
+                      ),
+                      validator: (val) {
+                        if ((val ?? '').length < 6) {
+                          return 'كلمة المرور 6 أحرف أو أرقام على الأقل';
+                        }
+                        return null;
+                      },
+                    ),
+
+                    if (_isRegister) ...[
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _confirmCtrl,
+                        obscureText: _obscurePassword,
+                        decoration: const InputDecoration(
+                          labelText: 'تأكيد كلمة المرور',
+                          prefixIcon: Icon(Icons.lock_outline_rounded),
                         ),
                         validator: (val) {
-                          final digits = (val ?? '').replaceAll(RegExp(r'\D'), '');
-                          if (digits.length < 7) {
-                            return 'أدخل رقم هاتف صحيح';
+                          if (!_isRegister) return null;
+                          if (val != _passwordCtrl.text) {
+                            return 'كلمتا المرور غير متطابقتين';
                           }
                           return null;
                         },
                       ),
-                    ),
-                    const SizedBox(height: 24),
+                    ],
+
+                    if (_method == _AuthMethod.emailPassword && !_isRegister)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: _resetPassword,
+                          child: const Text('نسيت كلمة المرور؟'),
+                        ),
+                      ),
+
+                    const SizedBox(height: 18),
 
                     ListenableBuilder(
                       listenable: widget.appState,
                       builder: (context, _) {
-                        final loading = widget.appState.isSendingOtp;
+                        final loading =
+                            widget.appState.isVerifyingOtp || widget.appState.isSendingOtp;
                         return ElevatedButton.icon(
-                          onPressed: loading ? null : _sendCode,
+                          onPressed: loading ? null : _submitFreeAuth,
                           icon: loading
                               ? const SizedBox(
                                   width: 20,
@@ -355,20 +534,30 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
                                     color: Colors.white,
                                   ),
                                 )
-                              : const Icon(Icons.sms_rounded),
+                              : Icon(
+                                  _isRegister
+                                      ? Icons.person_add_alt_1_rounded
+                                      : Icons.login_rounded,
+                                ),
                           label: Text(
                             loading
-                                ? 'جارٍ إرسال كود التحقق...'
-                                : 'إرسال كود التحقق (6 أرقام)',
+                                ? 'جارٍ المتابعة...'
+                                : (_isRegister
+                                    ? 'إنشاء الحساب والدخول'
+                                    : 'تسجيل الدخول'),
                           ),
                         );
                       },
                     ),
-                    const SizedBox(height: 16),
-                    const Center(
-                      child: Text(
-                        'يدعم السودان (+249) افتراضياً وجميع دول العالم',
-                        style: TextStyle(fontSize: 12.5, color: OttomanColors.mutedText),
+
+                    const SizedBox(height: 14),
+                    const Divider(),
+                    TextButton.icon(
+                      onPressed: _sendSmsOtp,
+                      icon: const Icon(Icons.sms_outlined, size: 18),
+                      label: const Text(
+                        'اختياري: الدخول بكود SMS (يتطلب خطة Firebase Blaze)',
+                        style: TextStyle(fontSize: 12.5),
                       ),
                     ),
                   ],

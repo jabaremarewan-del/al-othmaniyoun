@@ -30,17 +30,20 @@
 
 ---
 
-## ربط مشروع Firebase الحقيقي
+## ربط مشروع Firebase الحقيقي (مجاني 100% بدون بطاقة)
 
-1. أنشئ مشروعاً في [Firebase Console](https://console.firebase.google.com).
+1. أنشئ مشروعاً في [Firebase Console](https://console.firebase.google.com) (خطة Spark المجانية — لا تتطلب بطاقة بنكية).
 2. أضف تطبيق Android بالمعرف: `com.alothmaniyoun.al_othmaniyoun`.
 3. حمّل `google-services.json` وضعه في:
    `android/app/google-services.json`
+   (أو أضفه في GitHub Secrets باسم `GOOGLE_SERVICES_JSON`).
 4. فعّل:
-   - **Authentication → Sign-in method → Phone**
-   - **Cloud Firestore** (وانشر القواعد من `firebase/firestore.rules`)
-   - **Cloud Messaging (FCM)**
-5. انشر دوال Cloud Functions من مجلد `firebase/functions`:
+   - **Authentication → Sign-in method → Email/Password** (يدعم الدخول **برقم الهاتف + كلمة المرور** أو **البريد + كلمة المرور** مجاناً 100% بدون رسائل SMS أو بطاقة!).
+   - **Cloud Firestore** (وانشر القواعد من `firebase/firestore.rules`).
+   - **Cloud Messaging (FCM)**.
+5. لتفعيل صلاحية المالك في Firestore: بعد تسجيل دخولك الأول برقمك `+249127558891` افتح **Firestore → users → حسابك** وغيّر حقل `role` إلى `owner` (مرة واحدة فقط).
+6. اختياري: إذا رغبت لاحقاً بتفعيل كود SMS الحقيقي، فعّل `Phone` في Firebase (يتطلب خطة Blaze).
+7. انشر دوال Cloud Functions من مجلد `firebase/functions`:
    ```bash
    cd firebase/functions
    npm install
